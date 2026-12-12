@@ -2806,21 +2806,42 @@
       appState.congreso.parties.forEach(p => {
         const row = document.createElement("div");
         row.className = "candidate-row";
+        const titulares = Array.isArray(p.titulares) ? p.titulares : [];
+        const suplentes = Array.isArray(p.suplentes) ? p.suplentes : [];
+        let listDetailsHtml = "";
+        if (titulares.length > 0 || suplentes.length > 0) {
+          const summaryTxt = `👥 Ver lista (${titulares.length} tit.${suplentes.length ? ' / ' + suplentes.length + ' supl.' : ''})`;
+          const titHtml = titulares.length
+            ? `<div><strong style="color:#e2e8f0;">Titulares:</strong><br>${titulares.map(t => escapeHtmlAttr(t)).join("<br>")}</div>`
+            : "";
+          const supHtml = suplentes.length
+            ? `<div style="margin-top:4px;"><strong style="color:#cbd5e1;">Suplentes:</strong><br>${suplentes.map(s => escapeHtmlAttr(s)).join("<br>")}</div>`
+            : "";
+          listDetailsHtml = `
+            <details style="margin-top:4px; font-size:0.72rem; color:#94a3b8;">
+              <summary style="cursor:pointer; color:#38bdf8; font-weight:600;">${summaryTxt}</summary>
+              <div style="margin-top:4px; padding:6px 8px; background:#0b1120; border:1px solid #334155; border-radius:6px; line-height:1.45;">
+                ${titHtml}${supHtml}
+              </div>
+            </details>
+          `;
+        }
         row.innerHTML = `
           <div class="candidate-info">
             <div style="display:flex; align-items:center; gap:6px;">
-              <span class="party-tag ${p.badge}">${p.siglas}</span>
+              <span class="party-tag ${p.badge}">${escapeHtmlAttr(p.siglas)}</span>
               <button class="btn" style="padding:2px 6px; font-size:0.68rem; background:#ef444425; color:#f87171; border:1px solid #ef444440;" onclick="deleteParty('congreso', '${p.id}')" title="Eliminar esta candidatura">🗑️</button>
             </div>
-            <div class="candidate-name" title="${p.name}">${p.name}</div>
-            <div class="candidate-desc">Candidatura al Congreso</div>
+            <div class="candidate-name" title="${escapeHtmlAttr(p.name)}">${escapeHtmlAttr(p.name)}</div>
+            <div class="candidate-desc">Candidatura al Congreso (lista cerrada)</div>
+            ${listDetailsHtml}
           </div>
           <div class="counter-ctrl">
             <button class="btn-counter btn-sub" onclick="changeVote('congreso', '${p.id}', -1)" title="Restar 1 voto">-</button>
             <span class="vote-number" id="cg-val-${p.id}">${p.votes}</span>
             <button class="btn-counter btn-add" onclick="changeVote('congreso', '${p.id}', 1)" title="Sumar 1 voto">+</button>
             <button class="btn-quick-add" onclick="changeVote('congreso', '${p.id}', 5)" title="Sumar montón de 5">+5</button>
-            <button class="btn-reset-single" onclick="resetSingleVote('congreso', '${p.id}', '${p.siglas}')" title="Resetear a 0">↺0</button>
+            <button class="btn-reset-single" onclick="resetSingleVote('congreso', '${p.id}', '${escapeHtmlAttr(p.siglas)}')" title="Resetear a 0">↺0</button>
           </div>
         `;
         container.appendChild(row);
@@ -6901,18 +6922,20 @@ function parseExtractedBallotText(rawText, type) {
     { key: "ESCAÑOS BLANCO", test: /\b(ESCA[ÑN]OS EN BLANCO)\b/i },
     { key: "RECORTES CERO", test: /\b(RECORTES CERO)\b/i },
     { key: "FRENTE OBRERO", test: /\b(FRENTE OBRERO)\b/i },
-    { key: "FIA", test: /\b(FEDERACI[ÓO]N DE LOS INDEPENDIENTES|FIA)\b/i },
+    { key: "FIA", test: /\b(FEDERACI[ÓO]N DE LOS|INDEPENDIENTES DE ARAG[OÓ]N|F\.?\s*I\.?\s*A\.?)\b/i },
     { key: "FE DE LAS JONS", test: /\b(FALANGE ESPA[ÑN]OLA|FE DE LAS JONS)\b/i },
     { key: "IU", test: /\b(IZQUIERDA UNIDA)\b/i },
     { key: "CS", test: /\b(CIUDADANOS)\b/i }
   ];
 
-  const headerNoiseRegex = /ELECCIONES|CORTES GENERALES|SENADO|CONGRESO DE LOS DIPUTADOS|CIRCUNSCRIPCI|JUNTA ELECTORAL|PAPELETA|INSTRUCCIONES|SOBRE DE VOTACI|DOY MI VOTO|CANDIDATURA PRESENTADA|PROVINCIA DE HUESCA|MARQUE CON UNA|UN M[AÁ]XIMO DE TRES|REPRESENTACI[ÓO]N/i;
+  const headerNoiseRegex = /ELECCIONES|CORTES GENERALES|SENADO|SENADORES|CONGRESO DE LOS DIPUTADOS|DIPUTADOS\/?AS|CIRCUNSCRIPCI|JUNTA ELECTORAL|PAPELETA|INSTRUCCIONES|SOBRE DE VOTACI|DOY MI VOTO|CANDIDATURA PRESENTADA|PROVINCIA DE HUESCA|^\s*HUESCA\s*$|MARQUE CON UNA|UN M[AÁ]XIMO DE TRES|REPRESENTACI[ÓO]N/i;
 
   function cleanCandidateName(raw) {
     let s = String(raw || "").trim();
     // Quitar casillas de voto o símbolos OCR al inicio ([], [ ], ☐, □, |_|, O, 0, •, -, *, |)
     s = s.replace(/^(?:[\[\(\{]\s*[_xX\s]?\s*[\]\)\}]|[☐□▢■▪•\*\|]+|\|_+\||[Oo0]\s+|-\s*)+/, "").trim();
+    // Corregir OCR que lee "1." como "I." o "l."
+    s = s.replace(/^[Il](?=[\.\-\)]\s)/, "1");
     // Extraer número de orden opcional
     let num = "";
     const mNum = s.match(/^(\d{1,2})[\.\-\)\s]+(.*)$/);
@@ -6970,7 +6993,6 @@ function parseExtractedBallotText(rawText, type) {
       }
 
       if (skippingSuplentes) {
-        // Si aparece una nueva línea numerada (1., 2., 3.) o con casilla/tratamiento explícito, dejamos de saltar suplentes
         if (/^(?:[\[\(☐□▢]|\d[\.\-\)]|D\.|D\.?ª|DÑA)/i.test(line)) {
           skippingSuplentes = false;
         } else {
@@ -6978,7 +7000,6 @@ function parseExtractedBallotText(rawText, type) {
         }
       }
 
-      // 2. Limpiar e identificar nombre de candidato
       const cleaned = cleanCandidateName(line);
       if (looksLikePersonName(cleaned.name)) {
         const formattedName = cleaned.num ? `${cleaned.num}. ${cleaned.name}` : cleaned.name;
@@ -6991,51 +7012,69 @@ function parseExtractedBallotText(rawText, type) {
       }
     }
   } else {
-    // CONGRESO: candidatura cerrada (1 partido + cabeza de lista nº 1)
+    // CONGRESO: lista cerrada (1 contador por candidatura, pero leemos TODOS los titulares y suplentes de la papeleta)
     let detectedSiglas = "OTRO";
-    let detectedHead = "";
+    const titulares = [];
+    const suplentes = [];
+    let inSuplentes = false;
 
     for (const line of lines) {
-      if (detectedSiglas === "OTRO") {
-        for (const cp of partyKeywords) {
-          if (cp.test.test(line)) {
-            detectedSiglas = cp.key;
-            break;
-          }
-        }
-        const parenMatch = line.match(/\(([A-ZÁÉÍÓÚÑ\+\.\-]{2,14})\)/);
-        if (parenMatch && !/INDEPENDIENTE|SUPLENTE/i.test(parenMatch[1])) {
-          detectedSiglas = parenMatch[1].replace(/\./g, "").toUpperCase();
-        }
+      if (headerNoiseRegex.test(line)) continue;
+
+      if (/\b(SUPLENTES?|SUPL\.?)\b/i.test(line)) {
+        inSuplentes = true;
+        continue;
       }
 
-      // Buscar candidato nº 1 (incluyendo D.ª / Dª / 1. / 1- / 1) / I.)
-      if (!detectedHead && /^(?:[1Il][\.\-\)\s]+)/.test(line) && !headerNoiseRegex.test(line)) {
-        const cleaned = cleanCandidateName(line.replace(/^[Il](?=[\.\-\)\s])/, "1"));
-        if (looksLikePersonName(cleaned.name)) {
-          detectedHead = cleaned.name;
-        }
-      }
-    }
-
-    if (!detectedHead) {
-      for (const line of lines) {
-        if (headerNoiseRegex.test(line) || /\bSUPLENTE/i.test(line)) continue;
-        // Saltar líneas que sean únicamente el nombre del partido
-        const isPartyLine = partyKeywords.some(pk => pk.test.test(line));
-        if (isPartyLine) continue;
-        const cleaned = cleanCandidateName(line);
-        if (looksLikePersonName(cleaned.name)) {
-          detectedHead = cleaned.name;
+      // Detectar siglas / formación política
+      let isPartyHeaderLine = false;
+      for (const cp of partyKeywords) {
+        if (cp.test.test(line)) {
+          if (detectedSiglas === "OTRO") detectedSiglas = cp.key;
+          isPartyHeaderLine = true;
           break;
         }
       }
+      const parenMatch = line.match(/\(([A-ZÁÉÍÓÚÑ\+\.\-\s]{2,14})\)/);
+      if (parenMatch && !/INDEPENDIENTE|SUPLENTE/i.test(parenMatch[1])) {
+        const candidateSiglas = parenMatch[1].replace(/\./g, "").trim().toUpperCase();
+        if (detectedSiglas === "OTRO") detectedSiglas = candidateSiglas;
+        if (line.replace(/\([^\)]+\)/g, "").trim().length < 5) {
+          isPartyHeaderLine = true;
+        }
+      }
+
+      // Si la línea es cabecera del partido (sin numeración de candidato), no la confundimos con una persona
+      const hasNumberPrefix = /^(?:[1-9Il]\d?[\.\-\)]\s*)/.test(line);
+      if (isPartyHeaderLine && !hasNumberPrefix) {
+        continue;
+      }
+
+      const cleaned = cleanCandidateName(line);
+      if (looksLikePersonName(cleaned.name)) {
+        // Evitar que una línea en MAYÚSCULAS del nombre del partido entre como candidato antes del nº 1
+        if (!hasNumberPrefix && titulares.length === 0 && !inSuplentes && line === line.toUpperCase() && !/D\.|DÑA/i.test(line)) {
+          continue;
+        }
+        const entry = cleaned.num ? `${cleaned.num}. ${cleaned.name}` : cleaned.name;
+        if (inSuplentes) {
+          suplentes.push(entry);
+        } else {
+          titulares.push(entry);
+        }
+      }
     }
+
+    const detectedHead = titulares.length > 0
+      ? titulares[0].replace(/^\d+[\.\-\)]\s*/, "").trim()
+      : "";
 
     if (detectedSiglas !== "OTRO" || detectedHead) {
       detectedBallotCandidates.push({
         siglas: detectedSiglas,
         name: detectedHead || detectedSiglas,
+        titulares: titulares,
+        suplentes: suplentes,
         badge: getBadgeForSiglas(detectedSiglas),
         selected: true
       });
@@ -7065,7 +7104,17 @@ function renderDetectedBallotList() {
   box.style.display = "flex";
 
   if (titleEl) {
-    titleEl.textContent = `✅ ${detectedBallotCandidates.length} candidato(s) identificado(s) en la foto:`;
+    if (currentBallotScannerType === "congreso" && detectedBallotCandidates.length > 0) {
+      const totalTit = detectedBallotCandidates.reduce((s, it) => s + ((it.titulares && it.titulares.length) || 0), 0);
+      const totalSup = detectedBallotCandidates.reduce((s, it) => s + ((it.suplentes && it.suplentes.length) || 0), 0);
+      if (totalTit > 0 || totalSup > 0) {
+        titleEl.textContent = `✅ ${detectedBallotCandidates.length} candidatura al Congreso (${totalTit} titulares${totalSup ? ' y ' + totalSup + ' suplentes' : ''} leídos):`;
+      } else {
+        titleEl.textContent = `✅ ${detectedBallotCandidates.length} candidatura(s) al Congreso identificada(s):`;
+      }
+    } else {
+      titleEl.textContent = `✅ ${detectedBallotCandidates.length} candidato(s) identificado(s) en la foto:`;
+    }
   }
 
   if (detectedBallotCandidates.length === 0) {
@@ -7075,33 +7124,63 @@ function renderDetectedBallotList() {
         Comprueba si la foto está girada (<strong>🔄 Rotar 90°</strong>), revisa la pestaña <strong>«📝 Texto Detectado»</strong> o usa <strong>«👁️ Asistente Visual con Foto»</strong>.
       </div>
     `;
+    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
     return;
   }
 
-  listEl.innerHTML = detectedBallotCandidates.map((item, idx) => `
-    <div style="background:#0f172a; border:1px solid #334155; border-radius:8px; padding:8px 10px; display:flex; align-items:center; gap:8px;">
-      <input type="checkbox" id="det_check_${idx}" ${item.selected ? "checked" : ""} 
-             onchange="detectedBallotCandidates[${idx}].selected = this.checked;"
-             style="width:18px; height:18px; cursor:pointer;">
-      <input type="text" value="${escapeHtmlAttr(item.siglas || 'OTRO')}" 
-             placeholder="Siglas (ej: PP)" 
-             oninput="detectedBallotCandidates[${idx}].siglas = this.value; detectedBallotCandidates[${idx}].badge = getBadgeForSiglas(this.value);"
-             style="width:90px; padding:5px 8px; border-radius:6px; border:1px solid #475569; background:#020617; color:#fff; font-size:0.82rem; font-weight:700;">
-      <input type="text" value="${escapeHtmlAttr(item.name || '')}" 
-             placeholder="Nombre del candidato"
-             oninput="detectedBallotCandidates[${idx}].name = this.value;"
-             style="flex:1; padding:5px 8px; border-radius:6px; border:1px solid #475569; background:#020617; color:#fff; font-size:0.85rem;">
-      <button class="btn btn-danger" style="padding:4px 8px; font-size:0.75rem;" onclick="removeDetectedRow(${idx})">
-        🗑️
-      </button>
-    </div>
-  `).join("");
+  listEl.innerHTML = detectedBallotCandidates.map((item, idx) => {
+    const tit = Array.isArray(item.titulares) ? item.titulares : [];
+    const sup = Array.isArray(item.suplentes) ? item.suplentes : [];
+    let congresoListBox = "";
+    if (currentBallotScannerType === "congreso") {
+      const titLines = tit.length
+        ? tit.map(t => `<div>• ${escapeHtmlAttr(t)}</div>`).join("")
+        : `<div style="color:#64748b;">(No se detectaron más líneas de titulares)</div>`;
+      const supLines = sup.length
+        ? `<div style="margin-top:6px;"><strong style="color:#cbd5e1;">Suplentes (${sup.length}):</strong>${sup.map(s => `<div>• ${escapeHtmlAttr(s)}</div>`).join("")}</div>`
+        : "";
+      congresoListBox = `
+        <div style="margin-top:8px; padding:8px 10px; background:#020617; border:1px solid #1e3a8a; border-radius:6px; font-size:0.76rem; color:#cbd5e1; line-height:1.45;">
+          <div style="color:#38bdf8; font-weight:700; margin-bottom:4px;">
+            🏛️ Congreso = Lista cerrada (1 único contador de votos para ${escapeHtmlAttr(item.siglas || 'esta candidatura')})
+          </div>
+          <div><strong style="color:#e2e8f0;">Titulares (${tit.length}):</strong>${titLines}</div>
+          ${supLines}
+        </div>
+      `;
+    }
+    return `
+      <div style="background:#0f172a; border:1px solid #334155; border-radius:8px; padding:8px 10px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <input type="checkbox" id="det_check_${idx}" ${item.selected ? "checked" : ""} 
+                 onchange="detectedBallotCandidates[${idx}].selected = this.checked;"
+                 style="width:18px; height:18px; cursor:pointer;">
+          <input type="text" value="${escapeHtmlAttr(item.siglas || 'OTRO')}" 
+                 placeholder="Siglas (ej: PP)" 
+                 oninput="detectedBallotCandidates[${idx}].siglas = this.value; detectedBallotCandidates[${idx}].badge = getBadgeForSiglas(this.value);"
+                 style="width:90px; padding:5px 8px; border-radius:6px; border:1px solid #475569; background:#020617; color:#fff; font-size:0.82rem; font-weight:700;">
+          <input type="text" value="${escapeHtmlAttr(item.name || '')}" 
+                 placeholder="${currentBallotScannerType === 'congreso' ? 'Cabeza de lista (Nº 1)' : 'Nombre del candidato'}"
+                 oninput="detectedBallotCandidates[${idx}].name = this.value;"
+                 style="flex:1; padding:5px 8px; border-radius:6px; border:1px solid #475569; background:#020617; color:#fff; font-size:0.85rem;">
+          <button class="btn btn-danger" style="padding:4px 8px; font-size:0.75rem;" onclick="removeDetectedRow(${idx})">
+            🗑️
+          </button>
+        </div>
+        ${congresoListBox}
+      </div>
+    `;
+  }).join("");
+
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function addNewDetectedRow() {
   detectedBallotCandidates.push({
     siglas: "OTRO",
     name: "",
+    titulares: [],
+    suplentes: [],
     badge: "badge-neutral",
     selected: true
   });
@@ -7134,6 +7213,8 @@ function commitDetectedBallotCandidates() {
         id: newId,
         siglas: (item.siglas || "OTRO").trim().toUpperCase(),
         name: item.name.trim(),
+        titulares: Array.isArray(item.titulares) ? item.titulares : [],
+        suplentes: Array.isArray(item.suplentes) ? item.suplentes : [],
         badge: item.badge || getBadgeForSiglas(item.siglas),
         votes: 0
       });
@@ -7158,9 +7239,9 @@ function commitDetectedBallotCandidates() {
   saveState();
   playBeep(true);
   closeBallotScannerModal();
-  showToastNotification(`✅ Añadido(s) ${addedCount} candidato(s) desde la papeleta`);
+  showToastNotification(`✅ Añadido(s) ${addedCount} registro(s) desde la papeleta`);
   if (typeof addAuditEntry === "function") {
-    addAuditEntry(`Añadidos ${addedCount} candidatos desde foto de papeleta para ${currentBallotScannerType}`);
+    addAuditEntry(`Añadidos ${addedCount} registros desde foto de papeleta para ${currentBallotScannerType}`);
   }
 }
 
@@ -7460,8 +7541,8 @@ function saveManualAssistCandidates() {
               </button>
             </div>
           </div>
-          <div style="max-height:220px; overflow:hidden; display:flex; justify-content:center; align-items:center; background:#0b0f19; border-radius:6px;">
-            <img id="ballotImgPreview" src="" alt="Papeleta" style="max-height:220px; max-width:100%; object-fit:contain; transition:transform 0.2s ease;">
+          <div style="max-height:165px; overflow:hidden; display:flex; justify-content:center; align-items:center; background:#0b0f19; border-radius:6px;">
+            <img id="ballotImgPreview" src="" alt="Papeleta" style="max-height:165px; max-width:100%; object-fit:contain; transition:transform 0.2s ease;">
           </div>
         </div>
 
