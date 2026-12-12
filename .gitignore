@@ -1,0 +1,13 @@
+# Copias de seguridad temporales y caché de Python
+*.bak
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+Thumbs.db
+
+# PRIVACIDAD / RGPD: Nunca subir copias exportadas con datos reales de mesa o votantes
+escrutinio_*.json
+*censo*.csv
+*censo*.txt
+*censo*.xlsx
