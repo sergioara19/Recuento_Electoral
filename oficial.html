@@ -1402,6 +1402,45 @@
       align-items: center;
       max-width: 100%;
     }
+.party-logo-inline {
+      width: 34px;
+      height: 34px;
+      object-fit: contain;
+      background: #ffffff;
+      border-radius: 7px;
+      padding: 2px;
+      border: 1px solid #475569;
+      flex-shrink: 0;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+    }
+    .senado-cand-header {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: nowrap;
+    }
+    .calib-nudge-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .btn-nudge {
+      background: #1e293b;
+      color: #e0f2fe;
+      border: 1px solid #38bdf8;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      cursor: pointer;
+      min-width: 44px;
+      touch-action: manipulation;
+    }
+    .btn-nudge:active {
+      background: #0284c7;
+      transform: scale(0.96);
+    }
     #ballotLogoCropOverlay {
       position: absolute;
       inset: 0;
@@ -1582,15 +1621,32 @@
         </div>
 
 
-        <!-- Barra guiada de calibración de filas (2 toques) para fotos reales del censo -->
-        <div id="censusCalibrationBar" style="display:none; background:linear-gradient(135deg, #0c4a6e 0%, #0f172a 100%); border:1px solid #38bdf8; border-radius:8px; padding:10px 12px; margin-bottom:10px; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.82rem; color:#e0f2fe;">
-            <span id="calibStepBadge" style="background:#0284c7; color:#fff; padding:2px 9px; border-radius:999px; font-weight:800; font-size:0.74rem;">Paso 1 de 2</span>
-            <span id="calibStepText">Escribe el Nº de un elector de <strong>arriba</strong> y tócalo en la foto:</span>
-            <input type="number" id="calibRefNumInput" min="1" max="5000" value="1"
-                   style="width:76px; padding:4px 8px; border-radius:6px; border:1px solid #38bdf8; background:#020617; color:#fff; font-weight:800; font-size:0.9rem; text-align:center;">
+        <!-- Barra guiada de calibración de filas (2 pasos con ajuste fino y botón OK) -->
+        <div id="censusCalibrationBar" style="display:none; background:linear-gradient(135deg, #0c4a6e 0%, #0f172a 100%); border:1px solid #38bdf8; border-radius:8px; padding:10px 12px; margin-bottom:10px; flex-direction:column; gap:8px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:0.82rem; color:#e0f2fe;">
+              <span id="calibStepBadge" style="background:#0284c7; color:#fff; padding:2px 9px; border-radius:999px; font-weight:800; font-size:0.74rem;">Paso 1 de 2</span>
+              <span id="calibStepText">Indica el Nº de un elector de <strong>arriba</strong>, toca debajo de su nombre en la foto y ajústalo:</span>
+              <input type="number" id="calibRefNumInput" min="1" max="5000" value="1"
+                     oninput="drawCensusPage()"
+                     style="width:74px; padding:4px 8px; border-radius:6px; border:1px solid #38bdf8; background:#020617; color:#fff; font-weight:800; font-size:0.9rem; text-align:center;">
+            </div>
+            <button type="button" class="btn btn-secondary" style="font-size:0.75rem; padding:4px 10px;" onclick="cancelCensusCalibration()">✕ Cancelar</button>
           </div>
-          <button class="btn btn-secondary" style="font-size:0.75rem; padding:4px 10px;" onclick="cancelCensusCalibration()">✕ Cancelar</button>
+
+          <div id="calibAdjustControls" style="display:none; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding-top:6px; border-top:1px solid rgba(56,189,248,0.28);">
+            <div class="calib-nudge-group">
+              <span style="font-size:0.76rem; color:#bae6fd; font-weight:700;">Mover línea:</span>
+              <button type="button" class="btn-nudge" onclick="nudgeCalibrationLine(-5)" title="Subir 5 píxeles">⬆️ -5</button>
+              <button type="button" class="btn-nudge" onclick="nudgeCalibrationLine(-1)" title="Subir 1 píxel">🔼 -1</button>
+              <button type="button" class="btn-nudge" onclick="nudgeCalibrationLine(1)" title="Bajar 1 píxel">🔽 +1</button>
+              <button type="button" class="btn-nudge" onclick="nudgeCalibrationLine(5)" title="Bajar 5 píxeles">⬇️ +5</button>
+              <span style="font-size:0.72rem; color:#94a3b8;">(también puedes arrastrar o volver a tocar en la foto, o usar 🔍+)</span>
+            </div>
+            <button type="button" id="btnCalibConfirmOk" class="btn btn-primary" style="background:#059669; border-color:#10b981; font-weight:800; padding:7px 16px; font-size:0.84rem;" onclick="confirmCalibrationStep()">
+              ✅ OK, confirmar 1ª línea
+            </button>
+          </div>
         </div>
 
         <!-- Canvas interactivo (Completamente despejado, sin botones encima) -->
@@ -2821,6 +2877,86 @@
         .toUpperCase();
     }
 
+    const ONLINE_LOGO_CACHE = {};
+
+    function svgToDataUri(svgStr) {
+      return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svgStr.trim());
+    }
+
+    function getBuiltInColorPartyLogo(siglas) {
+      const k = normalizePartyKey(siglas);
+      if (!k) return null;
+
+      if (k === "PP" || k === "PARTIDOPOPULAR") {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#0056A7"/><path d="M12 52 C14 26, 36 16, 48 29 C54 22, 64 21, 70 26 C60 25, 52 29, 46 37 C38 25, 22 30, 18 52 Z" fill="#ffffff"/><text x="45" y="64" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="28" fill="#ffffff">PP</text></svg>`);
+      }
+      if (k === "PSOE" || k.startsWith("PARTIDOSOCIALISTA")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#E30613"/><circle cx="54" cy="24" r="10" fill="none" stroke="#ffffff" stroke-width="3.2"/><path d="M49 24 C51 18, 57 18, 59 24 C57 29, 51 29, 49 24 Z" fill="#ffffff"/><rect x="49" y="34" width="10" height="7" rx="2" fill="#ffffff"/><text x="40" y="66" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="23" fill="#ffffff">PSOE</text></svg>`);
+      }
+      if (k === "VOX") {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#63BE21"/><text x="40" y="51" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="27" letter-spacing="1" fill="#ffffff">VOX</text></svg>`);
+      }
+      if (k.startsWith("SDP") || k.includes("SENADODEPROGRESO")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#B91C1C"/><rect x="0" y="0" width="80" height="14" rx="4" fill="#F59E0B"/><rect x="0" y="66" width="80" height="14" rx="4" fill="#7C3AED"/><text x="40" y="45" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="25" fill="#ffffff">SDP</text><text x="40" y="60" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="9.5" fill="#FEF3C7">PROGRESO</text></svg>`);
+      }
+      if (k.startsWith("CHA") || k.includes("FRENTEAMPLIO") || k.includes("CHUNTA")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#C8102E"/><rect x="0" y="56" width="80" height="10" fill="#FACC15"/><rect x="0" y="66" width="80" height="14" rx="4" fill="#0284C7"/><text x="40" y="42" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="29" fill="#ffffff">cha</text><text x="40" y="53" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="8.5" fill="#FEF08A">FRENTE AMPLIO</text></svg>`);
+      }
+      if (k === "PODEMOS" || k === "UNIDASPODEMOS") {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#672F6C"/><circle cx="40" cy="30" r="15" fill="none" stroke="#ffffff" stroke-width="3.5" stroke-dasharray="14 6"/><circle cx="40" cy="30" r="8" fill="none" stroke="#E9D5FF" stroke-width="3"/><text x="40" y="66" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="13.5" fill="#ffffff">PODEMOS</text></svg>`);
+      }
+      if (k === "PACMA" || k.includes("ANIMALISTA")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#65A30D"/><circle cx="40" cy="30" r="14" fill="#ffffff"/><circle cx="35" cy="27" r="2.5" fill="#3F6212"/><circle cx="45" cy="27" r="2.5" fill="#3F6212"/><path d="M35 35 Q40 40 45 35" stroke="#3F6212" stroke-width="2.5" fill="none" stroke-linecap="round"/><text x="40" y="66" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="16" fill="#ffffff">PACMA</text></svg>`);
+      }
+      if (k === "FIA" || k.includes("INDEPENDIENTESDEARAGON")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#0F3D7A"/><rect x="6" y="6" width="68" height="68" rx="10" fill="none" stroke="#FACC15" stroke-width="3"/><rect x="12" y="56" width="56" height="6" rx="3" fill="#DC2626"/><text x="40" y="45" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="23" fill="#ffffff">F.I.A.</text></svg>`);
+      }
+      if (k === "PCTE" || k.includes("TRABAJADORESDEESPANA")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#B91C1C"/><polygon points="40,12 44,24 56,24 46,31 50,43 40,36 30,43 34,31 24,24 36,24" fill="#FACC15"/><text x="40" y="67" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="20" fill="#ffffff">PCTE</text></svg>`);
+      }
+      if (k.includes("MUNDOJUSTO") || k.includes("PUMJ") || k === "MJ") {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#0284C7"/><circle cx="40" cy="24" r="10" fill="#38BDF8" stroke="#ffffff" stroke-width="2.5"/><text x="40" y="59" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="24" fill="#ffffff">M+J</text></svg>`);
+      }
+      if (k === "FO" || k === "FRENTEOBRERO") {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#18181B"/><rect x="0" y="0" width="80" height="14" rx="4" fill="#DC2626"/><text x="40" y="44" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="22" fill="#ffffff">FRENTE</text><text x="40" y="64" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="16" fill="#FCA5A5">OBRERO</text></svg>`);
+      }
+      if (k === "SALF" || k.includes("SEACABOLAFIESTA")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#111827"/><rect x="5" y="5" width="70" height="70" rx="10" fill="none" stroke="#F59E0B" stroke-width="3"/><text x="40" y="49" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="22" fill="#F59E0B">SALF</text></svg>`);
+      }
+      if (k.startsWith("SUMAR")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#E11D48"/><text x="40" y="49" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="18" fill="#ffffff">SUMAR</text></svg>`);
+      }
+      if (k === "PAR" || k.includes("PARTIDOARAGONES")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#FACC15"/><rect x="0" y="60" width="80" height="10" fill="#DC2626"/><rect x="0" y="70" width="80" height="10" rx="3" fill="#1D4ED8"/><text x="40" y="46" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="28" fill="#1E3A8A">PAR</text></svg>`);
+      }
+      if (k.includes("EXISTE")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#047857"/><rect x="0" y="58" width="80" height="22" rx="4" fill="#EA580C"/><text x="40" y="46" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="18" fill="#ffffff">EXISTE</text></svg>`);
+      }
+      if (k === "IU" || k.includes("IZQUIERDAUNIDA")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#B91C1C"/><rect x="0" y="62" width="80" height="18" rx="4" fill="#15803D"/><text x="40" y="48" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="32" fill="#ffffff">IU</text></svg>`);
+      }
+      if (k === "CS" || k.includes("CIUDADANOS")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#F97316"/><text x="40" y="51" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="30" fill="#ffffff">Cs</text></svg>`);
+      }
+      if (k.includes("ESCANOSBLANCO")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#334155"/><rect x="14" y="14" width="52" height="52" rx="8" fill="#ffffff"/><text x="40" y="49" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="22" fill="#334155">EB</text></svg>`);
+      }
+      if (k.includes("RECORTESCERO")) {
+        return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="#0D9488"/><text x="40" y="49" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="24" fill="#ffffff">RC</text></svg>`);
+      }
+      return null;
+    }
+
+    function getFallbackColorBadgeLogo(siglas) {
+      const text = String(siglas || "?").trim().toUpperCase().slice(0, 6);
+      const colors = ["#1D4ED8", "#0F766E", "#7C3AED", "#B45309", "#BE123C", "#0369A1"];
+      let hash = 0;
+      for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) % 997;
+      const bg = colors[hash % colors.length];
+      const fs = text.length <= 3 ? 26 : (text.length <= 4 ? 20 : 14);
+      return svgToDataUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="14" fill="${bg}"/><text x="40" y="50" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="${fs}" fill="#ffffff">${escapeHtmlAttr(text)}</text></svg>`);
+    }
+
     function findSavedLogoForSiglas(siglas) {
       const key = normalizePartyKey(siglas);
       if (!key) return null;
@@ -2831,7 +2967,36 @@
       const sn = (appState.senado && appState.senado.candidates || []).find(
         c => c.logo && normalizePartyKey(c.siglas) === key
       );
-      return (sn && sn.logo) ? sn.logo : null;
+      if (sn && sn.logo) return sn.logo;
+      if (ONLINE_LOGO_CACHE[key]) return ONLINE_LOGO_CACHE[key];
+      return getBuiltInColorPartyLogo(siglas);
+    }
+
+    async function fetchOnlinePartyLogo(siglas, partyFullName) {
+      const key = normalizePartyKey(siglas);
+      if (!key) return null;
+      const builtIn = getBuiltInColorPartyLogo(siglas);
+      if (builtIn) return builtIn;
+      if (ONLINE_LOGO_CACHE[key]) return ONLINE_LOGO_CACHE[key];
+      if (!navigator.onLine) return getFallbackColorBadgeLogo(siglas);
+
+      try {
+        const query = encodeURIComponent((partyFullName || siglas) + " partido político España");
+        const url = `https://es.wikipedia.org/w/api.php?origin=*&action=query&generator=search&gsrsearch=${query}&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=120&format=json`;
+        const resp = await fetch(url);
+        if (resp.ok) {
+          const data = await resp.json();
+          const pages = data && data.query && data.query.pages ? Object.values(data.query.pages) : [];
+          const withThumb = pages.find(p => p.thumbnail && p.thumbnail.source);
+          if (withThumb && withThumb.thumbnail.source) {
+            ONLINE_LOGO_CACHE[key] = withThumb.thumbnail.source;
+            return withThumb.thumbnail.source;
+          }
+        }
+      } catch (e) {
+        console.warn("Búsqueda online de logo omitida:", e);
+      }
+      return getFallbackColorBadgeLogo(siglas);
     }
 
     function renderCongreso() {
@@ -2841,18 +3006,19 @@
       appState.congreso.parties.forEach(p => {
         const row = document.createElement("div");
         row.className = "candidate-row";
-        const logoHtml = p.logo
-          ? `<img src="${p.logo}" alt="${escapeHtmlAttr(p.siglas)}" class="party-logo-thumb">`
-          : "";
+        const logoSrc = p.logo || findSavedLogoForSiglas(p.siglas) || getFallbackColorBadgeLogo(p.siglas);
         row.innerHTML = `
           <div class="candidate-info">
-            <div style="display:flex; align-items:center; gap:8px;">
-              ${logoHtml}
-              <span class="party-tag ${p.badge}">${escapeHtmlAttr(p.siglas)}</span>
-              <button class="btn" style="padding:2px 6px; font-size:0.68rem; background:#ef444425; color:#f87171; border:1px solid #ef444440;" onclick="deleteParty('congreso', '${p.id}')" title="Eliminar esta candidatura">🗑️</button>
+            <div style="display:flex; align-items:center; gap:9px;">
+              <img src="${logoSrc}" alt="${escapeHtmlAttr(p.siglas)}" class="party-logo-inline">
+              <div style="min-width:0; flex:1;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span class="party-tag ${p.badge}">${escapeHtmlAttr(p.siglas)}</span>
+                  <button class="btn" style="padding:2px 6px; font-size:0.68rem; background:#ef444425; color:#f87171; border:1px solid #ef444440;" onclick="deleteParty('congreso', '${p.id}')" title="Eliminar esta candidatura">🗑️</button>
+                </div>
+                <div class="candidate-name" style="margin-top:3px;" title="${escapeHtmlAttr(p.name)}">${escapeHtmlAttr(p.name)}</div>
+              </div>
             </div>
-            <div class="candidate-name" title="${escapeHtmlAttr(p.name)}">${escapeHtmlAttr(p.name)}</div>
-            <div class="candidate-desc">Candidatura al Congreso</div>
           </div>
           <div class="counter-ctrl">
             <button class="btn-counter btn-sub" onclick="changeVote('congreso', '${p.id}', -1)" title="Restar 1 voto">-</button>
@@ -2876,10 +3042,7 @@
       appState.senado.candidates.forEach(c => {
         const row = document.createElement("div");
         row.className = "candidate-row";
-        const logoSrc = c.logo || findSavedLogoForSiglas(c.siglas);
-        const logoHtml = logoSrc
-          ? `<img src="${logoSrc}" alt="${escapeHtmlAttr(c.siglas)}" class="party-logo-thumb" style="width:28px; height:28px;">`
-          : "";
+        const logoSrc = c.logo || findSavedLogoForSiglas(c.siglas) || getFallbackColorBadgeLogo(c.siglas);
         const suplentes = Array.isArray(c.suplentes) ? c.suplentes : [];
         const suplHtml = suplentes.length > 0
           ? `
@@ -2894,14 +3057,17 @@
 
         row.innerHTML = `
           <div class="candidate-info">
-            <div style="display:flex; align-items:center; gap:7px;">
-              ${logoHtml}
-              <span class="party-tag ${c.badge}">${escapeHtmlAttr(c.siglas)}</span>
-              <button class="btn" style="padding:2px 6px; font-size:0.68rem; background:#ef444425; color:#f87171; border:1px solid #ef444440;" onclick="deleteParty('senado', '${c.id}')" title="Eliminar esta candidatura">🗑️</button>
+            <div class="senado-cand-header">
+              <img src="${logoSrc}" alt="${escapeHtmlAttr(c.siglas)}" class="party-logo-inline">
+              <div style="min-width:0; flex:1;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:nowrap;">
+                  <span class="party-tag ${c.badge}" style="flex-shrink:0;">${escapeHtmlAttr(c.siglas)}</span>
+                  <span class="candidate-name" style="margin:0; font-size:0.9rem; line-height:1.2; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtmlAttr(c.name)}">${escapeHtmlAttr(c.name)}</span>
+                  <button class="btn" style="padding:2px 6px; font-size:0.68rem; background:#ef444425; color:#f87171; border:1px solid #ef444440; flex-shrink:0;" onclick="deleteParty('senado', '${c.id}')" title="Eliminar este candidato">🗑️</button>
+                </div>
+                ${suplHtml}
+              </div>
             </div>
-            <div class="candidate-name" title="${escapeHtmlAttr(c.name)}">${escapeHtmlAttr(c.name)}</div>
-            <div class="candidate-desc">Candidato individual Senado</div>
-            ${suplHtml}
           </div>
           <div class="counter-ctrl">
             <button class="btn-counter btn-sub" onclick="changeVote('senado', '${c.id}', -1)" title="Restar 1 marca">-</button>
@@ -4338,10 +4504,10 @@
     }
 
     /* ========================================================
-       ZOOM Y ROTACIÓN DEL VISOR DE CENSO
+       ZOOM REAL CON DESPLAZAMIENTO Y ROTACIÓN DEL VISOR DE CENSO
        ======================================================== */
     function changeZoom(factor) {
-      currentCanvasZoom = Math.max(0.5, Math.min(3.0, currentCanvasZoom + factor));
+      currentCanvasZoom = Math.max(0.6, Math.min(3.0, +(currentCanvasZoom + factor).toFixed(2)));
       applyCanvasZoom();
     }
 
@@ -4354,8 +4520,14 @@
       const canvasEl = document.getElementById("censusCanvas");
       const zoomText = document.getElementById("zoomLevelText");
       if (canvasEl) {
-        canvasEl.style.transform = `scale(${currentCanvasZoom})`;
-        canvasEl.style.transformOrigin = "top center";
+        canvasEl.style.transform = "none";
+        if (currentCanvasZoom <= 1.001 && currentCanvasZoom >= 0.999) {
+          canvasEl.style.width = "";
+          canvasEl.style.maxWidth = "100%";
+        } else {
+          canvasEl.style.maxWidth = "none";
+          canvasEl.style.width = Math.round(currentCanvasZoom * 100) + "%";
+        }
       }
       if (zoomText) {
         zoomText.textContent = Math.round(currentCanvasZoom * 100) + "%";
@@ -4391,13 +4563,15 @@
     }
 
     /* ========================================================
-       CALIBRACIÓN EXACTA DE FILAS EN FOTOS REALES (2 TOQUES)
+       CALIBRACIÓN PRECISA DE FILAS PARA TABLET (ZOOM + ARRASTRE/BOTONES + OK)
        ======================================================== */
     let censusCalibState = {
       active: false,
-      step: 0, // 1 = esperando primer elector, 2 = esperando segundo elector
+      step: 0, // 1 = ajustando 1ª línea, 2 = ajustando última línea
       firstNum: 1,
       firstY: null,
+      draftY: null,
+      dragging: false,
       pendingMarkNum: null
     };
 
@@ -4433,6 +4607,18 @@
       }
     }
 
+    function refreshCalibrationControlsUI() {
+      const adjustBar = document.getElementById("calibAdjustControls");
+      const okBtn = document.getElementById("btnCalibConfirmOk");
+      const hasDraft = censusCalibState.active && censusCalibState.draftY !== null;
+      if (adjustBar) adjustBar.style.display = hasDraft ? "flex" : "none";
+      if (okBtn) {
+        okBtn.textContent = censusCalibState.step === 1
+          ? "✅ OK, confirmar 1ª línea"
+          : "✅ OK, finalizar calibración";
+      }
+    }
+
     function startCensusCalibration(pendingNum) {
       const curPage = getCurrentCensusPage();
       if (!curPage || !curPage.image) {
@@ -4453,6 +4639,8 @@
         step: 1,
         firstNum: suggestedStart,
         firstY: null,
+        draftY: null,
+        dragging: false,
         pendingMarkNum: (typeof pendingNum === "number" && pendingNum > 0) ? pendingNum : null
       };
 
@@ -4466,51 +4654,73 @@
         const extra = censusCalibState.pendingMarkNum
           ? ` (luego subrayaremos el Nº ${censusCalibState.pendingMarkNum})`
           : "";
-        txt.innerHTML = `Indica el Nº del <strong>primer elector</strong> de arriba y tócalo sobre su nombre en la foto${extra}:`;
+        txt.innerHTML = `Indica el Nº del <strong>primer elector</strong> de arriba, toca debajo de su nombre y ajústalo con 🔼/🔽${extra}:`;
       }
       if (numInput) numInput.value = suggestedStart;
       if (bar) bar.style.display = "flex";
-
+      refreshCalibrationControlsUI();
       drawCensusPage();
+
       const wrap = document.getElementById("canvasWrapper");
       if (wrap) wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
     function cancelCensusCalibration() {
-      censusCalibState = { active: false, step: 0, firstNum: 1, firstY: null, pendingMarkNum: null };
+      censusCalibState = { active: false, step: 0, firstNum: 1, firstY: null, draftY: null, dragging: false, pendingMarkNum: null };
       const bar = document.getElementById("censusCalibrationBar");
       if (bar) bar.style.display = "none";
+      refreshCalibrationControlsUI();
       drawCensusPage();
     }
 
-    function handleCalibrationCanvasClick(clickY) {
+    function setCalibrationDraftY(newY) {
+      if (!censusCalibState.active || !canvas || !canvas.height) return;
+      censusCalibState.draftY = Math.max(4, Math.min(canvas.height - 4, newY));
+      refreshCalibrationControlsUI();
+      drawCensusPage();
+    }
+
+    function nudgeCalibrationLine(deltaPx) {
+      if (!censusCalibState.active) return;
+      if (censusCalibState.draftY === null) {
+        setCalibrationDraftY(canvas.height * (censusCalibState.step === 1 ? 0.12 : 0.75));
+        return;
+      }
+      setCalibrationDraftY(censusCalibState.draftY + deltaPx);
+    }
+
+    function confirmCalibrationStep() {
+      if (!censusCalibState.active || censusCalibState.draftY === null) {
+        alert("Toca primero sobre la foto para colocar la línea guía.");
+        return;
+      }
       const curPage = getCurrentCensusPage();
       const numInput = document.getElementById("calibRefNumInput");
       const refNum = parseInt(numInput ? numInput.value : 0, 10);
 
       if (!refNum || isNaN(refNum) || refNum < 1) {
-        alert("Escribe un número de orden válido en la casilla azul antes de tocar la fila.");
+        alert("Escribe un número de orden válido en la casilla azul.");
         if (numInput) numInput.focus();
         return;
       }
 
       if (censusCalibState.step === 1) {
         censusCalibState.firstNum = refNum;
-        censusCalibState.firstY = clickY;
+        censusCalibState.firstY = censusCalibState.draftY;
+        censusCalibState.draftY = null;
         censusCalibState.step = 2;
 
         const badge = document.getElementById("calibStepBadge");
         const txt = document.getElementById("calibStepText");
         if (badge) badge.textContent = "Paso 2 de 2";
         if (txt) {
-          txt.innerHTML = `Perfecto (Nº ${refNum} fijado). Ahora indica el Nº de un elector de <strong>abajo</strong> (ej: ${refNum + 20}) y tócalo en la foto:`;
+          txt.innerHTML = `1ª línea fijada (Nº ${refNum}). Ahora indica el Nº de un elector de <strong>abajo</strong> (ej: ${refNum + 20}), tócalo, ajústalo y pulsa <strong>✅ OK</strong>:`;
         }
         if (numInput) {
           numInput.value = refNum + 20;
-          numInput.focus();
-          numInput.select();
         }
         playBeep(true);
+        refreshCalibrationControlsUI();
         drawCensusPage();
         return;
       }
@@ -4521,24 +4731,24 @@
           if (numInput) { numInput.focus(); numInput.select(); }
           return;
         }
-        const dy = clickY - censusCalibState.firstY;
+        const dy = censusCalibState.draftY - censusCalibState.firstY;
         const dn = refNum - censusCalibState.firstNum;
         const rowStep = dy / dn;
         if (!isFinite(rowStep) || Math.abs(rowStep) < 4) {
-          alert("Los dos toques están demasiado juntos o invertidos. Toca primero un elector arriba y luego otro más abajo.");
+          alert("Las dos líneas están demasiado juntas o invertidas. Coloca la 2ª línea más abajo.");
           return;
         }
 
         const firstNum = Math.min(censusCalibState.firstNum, refNum);
         const lastNum = Math.max(censusCalibState.firstNum, refNum);
-        const firstY = censusCalibState.firstNum < refNum ? censusCalibState.firstY : clickY;
-        const lastY = censusCalibState.firstNum < refNum ? clickY : censusCalibState.firstY;
+        const firstY = censusCalibState.firstNum < refNum ? censusCalibState.firstY : censusCalibState.draftY;
+        const lastY = censusCalibState.firstNum < refNum ? censusCalibState.draftY : censusCalibState.firstY;
         const stepPx = (lastY - firstY) / (lastNum - firstNum);
-
-        // Estimar el rango real cubierto hasta el borde inferior visible de la foto
         const approxMaxNum = Math.max(lastNum, firstNum + Math.floor((canvas.height - firstY) / stepPx));
 
+        // Guardamos directamente la Y exacta de subrayado (mode: 'underline')
         curPage.calibration = {
+          mode: "underline",
           firstNum,
           firstY,
           lastNum: approxMaxNum,
@@ -4582,28 +4792,75 @@
 
       const curPage = getCurrentCensusPage();
 
-      // Guía visual temporal mientras el usuario calibra la hoja (Paso 2/2)
-      if (censusCalibState.active && censusCalibState.step === 2 && censusCalibState.firstY !== null) {
+      // Guías visuales interactivas durante la calibración (Paso 1 y Paso 2 con vista previa de todas las filas)
+      if (censusCalibState.active) {
         ctx.save();
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 2;
-        ctx.setLineDash([8, 6]);
-        ctx.beginPath();
-        ctx.moveTo(10, censusCalibState.firstY);
-        ctx.lineTo(canvas.width - 10, censusCalibState.firstY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = "#0284c7";
-        ctx.fillRect(12, Math.max(4, censusCalibState.firstY - 22), 140, 20);
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 12px -apple-system, sans-serif";
-        ctx.fillText(`1er punto: Nº ${censusCalibState.firstNum}`, 18, Math.max(18, censusCalibState.firstY - 8));
+        // Línea 1 confirmada (verde fija en Paso 2)
+        if (censusCalibState.step === 2 && censusCalibState.firstY !== null) {
+          ctx.strokeStyle = "#10b981";
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(8, censusCalibState.firstY);
+          ctx.lineTo(canvas.width - 8, censusCalibState.firstY);
+          ctx.stroke();
+          ctx.fillStyle = "#059669";
+          ctx.fillRect(10, Math.max(2, censusCalibState.firstY - 22), 145, 19);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 12px -apple-system, sans-serif";
+          ctx.fillText(`✓ 1ª línea: Nº ${censusCalibState.firstNum}`, 16, Math.max(15, censusCalibState.firstY - 8));
+        }
+
+        // Vista previa de filas intermedias en Paso 2 cuando ya hay draftY
+        if (censusCalibState.step === 2 && censusCalibState.firstY !== null && censusCalibState.draftY !== null) {
+          const refInput = document.getElementById("calibRefNumInput");
+          const refNum = parseInt(refInput ? refInput.value : 0, 10);
+          if (refNum && refNum !== censusCalibState.firstNum) {
+            const previewStep = (censusCalibState.draftY - censusCalibState.firstY) / (refNum - censusCalibState.firstNum);
+            if (isFinite(previewStep) && Math.abs(previewStep) >= 5) {
+              ctx.strokeStyle = "rgba(56, 189, 248, 0.42)";
+              ctx.lineWidth = 1.2;
+              const lo = Math.min(censusCalibState.firstNum, refNum);
+              const hi = Math.max(censusCalibState.firstNum, refNum);
+              for (let k = lo + 1; k < hi; k++) {
+                const py = censusCalibState.firstY + ((k - censusCalibState.firstNum) * previewStep);
+                if (py > 0 && py < canvas.height) {
+                  ctx.beginPath();
+                  ctx.moveTo(12, py);
+                  ctx.lineTo(canvas.width - 12, py);
+                  ctx.stroke();
+                }
+              }
+            }
+          }
+        }
+
+        // Línea móvil actual (azul en Paso 1, ámbar en Paso 2)
+        if (censusCalibState.draftY !== null) {
+          const isStep1 = censusCalibState.step === 1;
+          const color = isStep1 ? "#38bdf8" : "#f59e0b";
+          const bg = isStep1 ? "#0284c7" : "#d97706";
+          const refInput = document.getElementById("calibRefNumInput");
+          const refNum = (refInput && refInput.value) || (isStep1 ? censusCalibState.firstNum : "");
+
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(8, censusCalibState.draftY);
+          ctx.lineTo(canvas.width - 8, censusCalibState.draftY);
+          ctx.stroke();
+
+          ctx.fillStyle = bg;
+          const label = isStep1 ? `↕ Ajustar Nº ${refNum} → OK` : `↕ Ajustar Nº ${refNum} → OK`;
+          ctx.fillRect(10, Math.max(2, censusCalibState.draftY - 22), 180, 19);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 12px -apple-system, sans-serif";
+          ctx.fillText(label, 16, Math.max(15, censusCalibState.draftY - 8));
+        }
         ctx.restore();
       }
 
       if (!curPage || !curPage.marks) return;
 
-      // Altura real de un renglón para no invadir nunca al elector de arriba ni al de abajo
       let effectiveRowStep;
       if (curPage.isDigital) {
         effectiveRowStep = 46;
@@ -4627,32 +4884,40 @@
         const isPostal = !!m.isPostal;
         const voteType = m.voteType || 'ambos';
 
-        // Determinación exacta del centro vertical del renglón
         let rowCenterY = m.y;
+        let underlineY = m.y + underlineOffset;
+
         if (curPage.isDigital) {
           const lineIdx = Math.round((m.y - 175) / 46);
           if (lineIdx >= 0 && lineIdx < (curPage.digitalVoters ? curPage.digitalVoters.length : 25)) {
             rowCenterY = 175 + (lineIdx * 46);
+            underlineY = rowCenterY + underlineOffset;
           }
         } else if (curPage.isSample) {
           const sampleIdx = Math.round((m.y - 190) / 48);
           if (sampleIdx >= 0 && sampleIdx < 20) {
             rowCenterY = 190 + (sampleIdx * 48);
+            underlineY = rowCenterY + underlineOffset;
           }
         } else if (curPage.calibration && curPage.calibration.rowStep) {
           const cal = curPage.calibration;
+          let snappedY;
           if (m.voterNum) {
-            rowCenterY = cal.firstY + ((m.voterNum - cal.firstNum) * cal.rowStep);
+            snappedY = cal.firstY + ((m.voterNum - cal.firstNum) * cal.rowStep);
           } else {
             const idx = Math.round((m.y - cal.firstY) / cal.rowStep);
-            rowCenterY = cal.firstY + (idx * cal.rowStep);
+            snappedY = cal.firstY + (idx * cal.rowStep);
+          }
+          if (cal.mode === "underline") {
+            underlineY = snappedY;
+            rowCenterY = snappedY - (effectiveRowStep * 0.35);
+          } else {
+            rowCenterY = snappedY;
+            underlineY = rowCenterY + underlineOffset;
           }
         }
 
-        // LÍNEA FINA ÚNICAMENTE POR DEBAJO DEL NOMBRE (sin sombreado encima)
-        const underlineY = rowCenterY + underlineOffset;
-
-        let underlineColor = "#10b981"; // Verde esmeralda para Ambos Presencial
+        let underlineColor = "#10b981";
         let badgeText = "✓ C+S";
         let badgeBg = "#10b981";
         let badgeW = Math.max(46, Math.round(badgeFontPx * 5.2));
@@ -4684,7 +4949,7 @@
           }
         }
 
-        // 1. ÚNICAMENTE LÍNEA FINA Y NÍTIDA POR DEBAJO DEL VOTANTE (sin sombreado que confunda filas)
+        // 1. ÚNICAMENTE LÍNEA FINA Y NÍTIDA POR DEBAJO DEL VOTANTE (cero sombreado)
         ctx.strokeStyle = underlineColor;
         ctx.lineWidth = lineW;
         ctx.lineCap = "round";
@@ -4693,13 +4958,13 @@
         ctx.lineTo(canvas.width - badgeW - 14, underlineY);
         ctx.stroke();
 
-        // 2. Pequeño punto indicador en el margen izquierdo alineado con la línea
+        // 2. Pequeño punto en el margen izquierdo alineado con la línea
         ctx.fillStyle = underlineColor;
         ctx.beginPath();
         ctx.arc(16, underlineY, dotRadius, 0, Math.PI * 2);
         ctx.fill();
 
-        // 3. Insignia compacta en el margen derecho (encaja en un solo renglón sin tapar vecinos)
+        // 3. Insignia compacta en el margen derecho
         const badgeX = canvas.width - badgeW - 8;
         const badgeY = rowCenterY - (badgeH / 2);
 
@@ -4722,19 +4987,48 @@
       });
     }
 
-    // Marcado táctil o ratón (calibración en 2 toques + subrayado fino preciso por renglón)
+    // Soporte de arrastre vertical en calibración (mouse y dedo)
+    canvas.addEventListener("pointerdown", function(e) {
+      if (!censusCalibState.active || !currentImageObj) return;
+      const rect = canvas.getBoundingClientRect();
+      const y = (e.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
+      if (censusCalibState.draftY !== null && Math.abs(y - censusCalibState.draftY) < Math.max(24, canvas.height * 0.03)) {
+        censusCalibState.dragging = true;
+        if (canvas.setPointerCapture) {
+          try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+        }
+        e.preventDefault();
+      }
+    });
+
+    canvas.addEventListener("pointermove", function(e) {
+      if (!censusCalibState.active || !censusCalibState.dragging || !currentImageObj) return;
+      const rect = canvas.getBoundingClientRect();
+      const y = (e.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
+      e.preventDefault();
+      setCalibrationDraftY(y);
+    });
+
+    canvas.addEventListener("pointerup", function() {
+      if (censusCalibState.dragging) {
+        censusCalibState.dragging = false;
+      }
+    });
+
+    // Marcado táctil o ratón
     canvas.addEventListener("click", function(e) {
       if (!currentImageObj) return;
       const rect = canvas.getBoundingClientRect();
-      const scaleX = canvas.width / rect.width;
-      const scaleY = canvas.height / rect.height;
+      const scaleX = canvas.width / Math.max(1, rect.width);
+      const scaleY = canvas.height / Math.max(1, rect.height);
 
       const clickX = (e.clientX - rect.left) * scaleX;
       const clickY = (e.clientY - rect.top) * scaleY;
 
-      // Si estamos calibrando filas en esta foto, capturamos el punto de referencia
+      // En modo calibración: coloca/mueve la línea móvil (se confirma con botón OK)
       if (censusCalibState.active) {
-        handleCalibrationCanvasClick(clickY);
+        setCalibrationDraftY(clickY);
+        playBeep(true);
         return;
       }
 
@@ -4761,7 +5055,9 @@
         }
       } else if (curPage.calibration && curPage.calibration.rowStep) {
         const cal = curPage.calibration;
-        const idx = Math.round((clickY - cal.firstY) / cal.rowStep);
+        // Si el usuario toca sobre el centro de las letras y cal.firstY es el subrayado inferior, compensamos 0.35 * rowStep
+        const adjClickY = cal.mode === "underline" ? (clickY + cal.rowStep * 0.32) : clickY;
+        const idx = Math.round((adjClickY - cal.firstY) / cal.rowStep);
         const computedNum = cal.firstNum + idx;
         if (computedNum >= 1) {
           targetY = cal.firstY + (idx * cal.rowStep);
@@ -4769,7 +5065,6 @@
         }
       }
 
-      // Tolerancia ajustada exactamente a 1 renglón para no tocar filas vecinas en hojas densas del INE
       let rowTolerance;
       if (curPage.isDigital) {
         rowTolerance = 22;
@@ -4832,7 +5127,6 @@
       let curPage = getCurrentCensusPage();
       if (!curPage) return;
 
-      // 1. Si el número pertenece a otra hoja ya digital o calibrada, cambiamos automáticamente a esa hoja
       const findBestPageForNum = () => {
         for (const p of appState.censusPages) {
           if (p.isDigital && p.digitalVoters && p.digitalVoters.some(v => v.num === num)) {
@@ -4859,7 +5153,6 @@
       if (!curPage.marks) curPage.marks = [];
       const targetIsPostal = (currentVoteVia === 'correo');
 
-      // 2. Comprobar si ya está marcado en la hoja destino
       const existingIdx = curPage.marks.findIndex(m => m.voterNum === num);
       if (existingIdx !== -1) {
         if (confirm(`El elector nº ${num} ya está marcado en ${curPage.name}. ¿Deseas desmarcarlo?`)) {
@@ -4875,7 +5168,6 @@
         return;
       }
 
-      // 3. Calcular posición Y exacta según el tipo de hoja
       let targetY;
       if (curPage.isDigital) {
         let lineIdx = -1;
@@ -4893,16 +5185,15 @@
         const sampleIdx = (num - 1) % 20;
         targetY = 190 + (sampleIdx * 48);
       } else if (curPage.image) {
-        // Foto real: exigir calibración en 2 toques para NO subrayar nunca a otro votante equivocado
         if (!curPage.calibration || !curPage.calibration.rowStep) {
-          showToastNotification(`🎯 Calibra 2 filas en la foto para subrayar el Nº ${num} en su sitio exacto`);
+          showToastNotification(`🎯 Calibra la 1ª y última línea para subrayar el Nº ${num} en su sitio exacto`);
           startCensusCalibration(num);
           return;
         }
         const cal = curPage.calibration;
         targetY = cal.firstY + ((num - cal.firstNum) * cal.rowStep);
-        if (targetY < 5 || targetY > (canvas.height || 1800) - 5) {
-          alert(`El elector nº ${num} queda fuera de ${curPage.name} (calibrada del Nº ${cal.firstNum} al ${cal.lastNum}).\n\nCambia a la hoja donde esté el nº ${num}, o pulsa «Calibrar Filas» si el rango cambió.`);
+        if (targetY < 4 || targetY > (canvas.height || 1800) - 4) {
+          alert(`El elector nº ${num} queda fuera de ${curPage.name} (calibrada del Nº ${cal.firstNum} al ${cal.lastNum}).\n\nCambia a la hoja correspondiente o vuelve a calibrar.`);
           return;
         }
       } else {
@@ -6664,6 +6955,8 @@ function openBallotScannerModal(type) {
   if (titleEl) {
     titleEl.textContent = currentBallotScannerType === "congreso" ? "Congreso de los Diputados" : "Senado";
   }
+  const twoColWrap = document.getElementById("senadoTwoColWrap");
+  if (twoColWrap) twoColWrap.style.display = (currentBallotScannerType === "senado") ? "flex" : "none";
 
   const candGroup = document.getElementById("manualAssistCandidatesGroup");
   if (candGroup) {
@@ -6825,10 +7118,47 @@ function resetBallotPhoto() {
   if (ocrStatus) ocrStatus.style.display = "none";
 }
 
+function splitSenadoColumnsForOcr(dataUrl) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = function() {
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      // Recortar cabecera superior (9%) y dividir en columna izquierda (0..49.5%) y columna derecha (49.5%..100%)
+      // Además recortar el 24% más derecho de cada columna? No: la sigla está junto al logo, así que mantenemos casi todo el ancho
+      const topY = Math.round(h * 0.085);
+      const bodyH = Math.max(100, h - topY);
+
+      const renderHalf = (sx, sw) => {
+        const scale = sw < 1350 ? Math.min(2.1, 1400 / Math.max(1, sw)) : 1.0;
+        const c = document.createElement("canvas");
+        c.width = Math.round(sw * scale);
+        c.height = Math.round(bodyH * scale);
+        const cctx = c.getContext("2d");
+        cctx.fillStyle = "#ffffff";
+        cctx.fillRect(0, 0, c.width, c.height);
+        cctx.drawImage(img, sx, topY, sw, bodyH, 0, 0, c.width, c.height);
+        return c.toDataURL("image/png");
+      };
+
+      // Recortar las cajas de logos en blanco y negro del borde derecho de cada columna para evitar ruido OCR
+      const leftUrl = renderHalf(0, Math.round(w * 0.435));
+      const rightStart = Math.round(w * 0.495);
+      const rightWidth = Math.round(w * 0.41);
+      const rightUrl = renderHalf(rightStart, Math.min(w - rightStart, rightWidth));
+      resolve({ leftUrl, rightUrl });
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
 async function runBallotOcr(imageSource) {
   const ocrStatus = document.getElementById("ballotOcrStatus");
   const ocrStatusText = document.getElementById("ballotOcrStatusText");
   const detectedBox = document.getElementById("ballotDetectedBox");
+  const twoColCheck = document.getElementById("senadoTwoColToggle");
+  const useTwoColSenado = currentBallotScannerType === "senado" && (!twoColCheck || twoColCheck.checked);
 
   if (ocrStatus) {
     ocrStatus.style.display = "flex";
@@ -6843,16 +7173,34 @@ async function runBallotOcr(imageSource) {
       if (ocrStatusText) ocrStatusText.textContent = msg;
     });
 
-    const result = await worker.recognize(processedImage);
+    let rawText = "";
+    if (useTwoColSenado) {
+      const halves = await splitSenadoColumnsForOcr(processedImage);
+      if (halves) {
+        if (ocrStatusText) ocrStatusText.textContent = "📖 Leyendo columna izquierda del Senado (1, 3, 5, 7)...";
+        const resLeft = await worker.recognize(halves.leftUrl);
+        if (ocrStatusText) ocrStatusText.textContent = "📖 Leyendo columna derecha del Senado (2, 4, 6, 8)...";
+        const resRight = await worker.recognize(halves.rightUrl);
+        const leftText = (resLeft && resLeft.data && resLeft.data.text) ? resLeft.data.text : "";
+        const rightText = (resRight && resRight.data && resRight.data.text) ? resRight.data.text : "";
+        rawText = "=== COLUMNA IZQUIERDA ===\n" + leftText.trim() + "\n\n=== COLUMNA DERECHA ===\n" + rightText.trim();
+      } else {
+        const result = await worker.recognize(processedImage);
+        rawText = (result && result.data && result.data.text) ? result.data.text : "";
+      }
+    } else {
+      const result = await worker.recognize(processedImage);
+      rawText = (result && result.data && result.data.text) ? result.data.text : "";
+    }
+
     await worker.terminate();
     worker = null;
 
-    const rawText = (result && result.data && result.data.text) ? result.data.text : "";
     const rawBox = document.getElementById("ballotRawOcrText");
     if (rawBox) rawBox.value = rawText;
 
     if (ocrStatus) ocrStatus.style.display = "none";
-    parseExtractedBallotText(rawText, currentBallotScannerType);
+    await parseExtractedBallotText(rawText, currentBallotScannerType);
     playBeep(true);
   } catch (err) {
     if (worker) {
@@ -6869,7 +7217,7 @@ function preprocessImageForOcr(dataUrl) {
   return new Promise(resolve => {
     const img = new Image();
     img.onload = function() {
-      const maxDim = 2000;
+      const maxDim = 2200;
       let w = img.naturalWidth || img.width;
       let h = img.naturalHeight || img.height;
       if (w > maxDim || h > maxDim) {
@@ -6897,19 +7245,17 @@ function preprocessImageForOcr(dataUrl) {
         const grays = new Uint8Array(nPixels);
         const hist = new Uint32Array(256);
 
-        // 1. Escala de grises con compensación de papel sepia (Senado)
         for (let i = 0, p = 0; i < d.length; i += 4, p++) {
           const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
           grays[p] = g;
           hist[g]++;
         }
 
-        // 2. Estiramiento de histograma (percentiles 2% - 96%) para blanquear fondo y oscurecer tinta
         let acc = 0;
         let low = 0;
         let high = 255;
         const lowCut = Math.floor(nPixels * 0.02);
-        const highCut = Math.floor(nPixels * 0.96);
+        const highCut = Math.floor(nPixels * 0.94);
         for (let v = 0; v < 256; v++) {
           acc += hist[v];
           if (acc >= lowCut) { low = v; break; }
@@ -6921,8 +7267,7 @@ function preprocessImageForOcr(dataUrl) {
         }
         const span = Math.max(20, high - low);
 
-        // 3. Contraste real en escala -255..255 (contrast = 38)
-        const contrast = 38;
+        const contrast = 42;
         const factor = (259 * (contrast + 255)) / (255 * (259 - contrast));
 
         for (let i = 0, p = 0; i < d.length; i += 4, p++) {
@@ -7115,37 +7460,46 @@ function initBallotLogoCropEvents() {
   });
 }
 
-function parseExtractedBallotText(rawText, type) {
+async function parseExtractedBallotText(rawText, type) {
   detectedBallotCandidates = [];
   const lines = String(rawText || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
 
+  // Orden estratégico: coaliciones compuestas (SDP, CHA-FRENTE AMPLIO) ANTES de PSOE/IU
   const partyKeywords = [
+    { key: "SDP", fullName: "Senado de Progreso de Aragón", test: /\b(SENADO DE PROGRESO|S\.?\s*D\.?\s*P\.?|PSOE\s*-\s*CHA)\b/i },
+    { key: "CHA", fullName: "Chunta Aragonesista - Frente Amplio", test: /\b(CHUNTA ARAGONESISTA|FRENTE AMPLIO|CHA\s*-\s*IU|CHA)\b/i },
     { key: "PP", fullName: "Partido Popular", test: /\b(PARTIDO POPULAR|P\.?\s*P\.?)\b/i },
-    { key: "PSOE", fullName: "Partido Socialista Obrero Español", test: /\b(PARTIDO SOCIALISTA|P\.?\s*S\.?\s*O\.?\s*E\.?)\b/i },
-    { key: "VOX", fullName: "VOX", test: /\bVOX\b/i },
+    { key: "PSOE", fullName: "Partido Socialista Obrero Español", test: /\b(PARTIDO SOCIALISTA|OBRERO ESPA[ÑN]OL|P\.?\s*S\.?\s*O\.?\s*E\.?)\b/i },
+    { key: "VOX", fullName: "VOX", test: /\b(V[O0]X|V\.?\s*O\.?\s*X\.?)\b/i },
+    { key: "PODEMOS", fullName: "Podemos", test: /\b(PODEMOS|UNIDAS PODEMOS)\b/i },
+    { key: "PACMA", fullName: "Partido Animalista con el Medio Ambiente", test: /\b(PARTIDO ANIMALISTA|MEDIO\s*AMBIENTE|PACMA)\b/i },
+    { key: "FIA", fullName: "Federación de los Independientes de Aragón", test: /\b(FEDERACI[ÓO]N DE LOS|INDEPENDIENTES|F\.?\s*I\.?\s*A\.?)\b/i },
+    { key: "PCTE", fullName: "Partido Comunista de los Trabajadores de España", test: /\b(PARTIDO COMUNISTA|TRABAJADORES DE ESPA[ÑN]A|PCTE)\b/i },
+    { key: "MUNDO+JUSTO", fullName: "Por Un Mundo Más Justo", test: /\b(POR\s*UN\s*MUNDO|MUNDO\s*[\+\s]?\s*M?[AÁ]?S?\s*JUSTO|PUM\+J|M[\:\+]J)\b/i },
+    { key: "FO", fullName: "Frente Obrero", test: /\b(FRENTE OBRERO|\(FO\))\b/i },
     { key: "SUMAR", fullName: "SUMAR Aragón", test: /\b(SUMAR ARAG[OÓ]N|SUMAR)\b/i },
-    { key: "CHA", fullName: "Chunta Aragonesista", test: /\b(CHUNTA ARAGONESISTA|CHA\s*-\s*FRENTE AMPLIO|CHA)\b/i },
     { key: "PAR", fullName: "Partido Aragonés", test: /\b(PARTIDO ARAGON[EÉ]S|P\.?\s*A\.?\s*R\.?)\b/i },
     { key: "EXISTE", fullName: "Coalición Existe", test: /\b(ARAG[OÓ]N EXISTE|TERUEL EXISTE|COALICI[ÓO]N EXISTE|EXISTE)\b/i },
-    { key: "PODEMOS", fullName: "Podemos", test: /\b(PODEMOS|UNIDAS PODEMOS)\b/i },
     { key: "SALF", fullName: "Se Acabó La Fiesta", test: /\b(SE ACAB[ÓO] LA FIESTA|SALF)\b/i },
-    { key: "PACMA", fullName: "Partido Animalista con el Medio Ambiente", test: /\b(PARTIDO ANIMALISTA|PACMA)\b/i },
-    { key: "PCTE", fullName: "Partido Comunista de los Trabajadores de España", test: /\b(PARTIDO COMUNISTA DE LOS TRABAJADORES|PCTE)\b/i },
-    { key: "PUM+J", fullName: "Por Un Mundo Más Justo", test: /\b(PUM\+J|POR UN MUNDO M[AÁ]S JUSTO)\b/i },
     { key: "ESCAÑOS BLANCO", fullName: "Escaños en Blanco", test: /\b(ESCA[ÑN]OS EN BLANCO)\b/i },
     { key: "RECORTES CERO", fullName: "Recortes Cero", test: /\b(RECORTES CERO)\b/i },
-    { key: "FRENTE OBRERO", fullName: "Frente Obrero", test: /\b(FRENTE OBRERO)\b/i },
-    { key: "FIA", fullName: "Federación de los Independientes de Aragón", test: /\b(FEDERACI[ÓO]N DE LOS|INDEPENDIENTES DE ARAG[OÓ]N|F\.?\s*I\.?\s*A\.?)\b/i },
     { key: "FE DE LAS JONS", fullName: "Falange Española de las JONS", test: /\b(FALANGE ESPA[ÑN]OLA|FE DE LAS JONS)\b/i },
     { key: "IU", fullName: "Izquierda Unida", test: /\b(IZQUIERDA UNIDA)\b/i },
     { key: "CS", fullName: "Ciudadanos", test: /\b(CIUDADANOS)\b/i }
   ];
 
-  const headerNoiseRegex = /ELECCIONES|CORTES GENERALES|SENADO|SENADORES|CONGRESO DE LOS DIPUTADOS|DIPUTADOS\/?AS|CIRCUNSCRIPCI|JUNTA ELECTORAL|PAPELETA|INSTRUCCIONES|SOBRE DE VOTACI|DOY MI VOTO|CANDIDATURA PRESENTADA|PROVINCIA DE HUESCA|^\s*HUESCA\s*$|MARQUE CON UNA|UN M[AÁ]XIMO DE TRES|REPRESENTACI[ÓO]N/i;
+  const headerNoiseRegex = /===|ELECCIONES|CORTES GENERALES|DIPUTADOS\/?AS|CIRCUNSCRIPCI|JUNTA ELECTORAL|PAPELETA|INSTRUCCIONES|SOBRE DE VOTACI|DOY MI VOTO|CANDIDATURA PRESENTADA|PROVINCIA DE HUESCA|^\s*HUESCA\s*$|MARQUE CON UNA|UN M[AÁ]XIMO DE|CANDIDATOS SE[ÑN]ALADOS|CUALQUIER ALTERACI|DETERMINAR[AÁ] LA NULIDAD|RECUERDE QUE PUEDE|MISMA O DISTINTA|N[º°]?\s*DE\s*ORDEN|^\s*ORDEN\s*$|REPRESENTACI[ÓO]N/i;
+
+  const partyContinuationNoiseRegex = /^\s*(DE ARAG[ÓO]N|AMBIENTE|MEDIO AMBIENTE|TRABAJADORES DE ESPA[ÑN]A|DE ESPA[ÑN]A|MAS JUSTO|M[AÁ]S JUSTO|JUSTO|MUNDO\+?|ARAG[ÓO]N|PSOE|CHA|IU|MS|SDP|PODEMOS|PACMA|PCTE|FIA|VOX|PP|SENADO|PROGRESO|OBRERO|ESPA[ÑN]OL)\s*$/i;
 
   function cleanCandidateName(raw) {
     let s = String(raw || "").trim();
-    s = s.replace(/^(?:[\[\(\{]\s*[_xX\s]?\s*[\]\)\}]|[☐□▢■▪•\*\|]+|\|_+\||[Oo0]\s+|-\s*)+/, "").trim();
+    // Quitar etiquetas de coalición/independiente entre paréntesis al final de candidatos del Senado
+    s = s.replace(/\((?:Senado de Progreso|Independiente|Suplente[^\)]*|CHA|IU|PSOE|Izquierda Unida|Partido Verde|Movimiento Sumar|Recortes Cero)\)/gi, "").trim();
+    // Quitar también paréntesis abiertos truncados al final por OCR (ej: "(Senado de Progr")
+    s = s.replace(/\((?:Senado|Indep|Supl)[^\)]*$/gi, "").trim();
+    // Quitar casillas de voto o ruido OCR al inicio ([], [ ], ☐, □, |_|, O, 0, E, C, L, |, •, -)
+    s = s.replace(/^(?:[\[\(\{]\s*[_xX\s]?\s*[\]\)\}]|[☐□▢■▪•\*\|]+|\|_+\||[A-Za-z0-9]{1,2}[\]\)\|]\s*|(?:LJ|JJ|LI|LL|LU|IJ|DD|DL|OO|[DULCO0IJ])\s+|-\s*)+/, "").trim();
     s = s.replace(/^[Il](?=[\.\-\)]\s)/, "1");
     let num = "";
     const mNum = s.match(/^(\d{1,2})[\.\-\)\s]+(.*)$/);
@@ -7154,85 +7508,131 @@ function parseExtractedBallotText(rawText, type) {
       s = mNum[2].trim();
     }
     s = s.replace(/^(?:D\.?\s*[ªa]\.?|DÑA\.?|DONA|DOÑA|DON|D\.)\s*/i, "").trim();
-    s = s.replace(/\((?:Independiente|Suplente[^\)]*)\)/gi, "").trim();
+    // Quitar ruido de logo a la derecha en la misma línea (ej: "PP", "VOX", "F.I.A.", "MS)", "PODEMOS", "M:J")
+    s = s.replace(/\s+(?:PP|PSOE|VOX|PODEMOS|PACMA|PCTE|FIA|F\.I\.A\.|SDP|MS\)?|M[\:\+]J|MUNDO\+?|[Cc]mo|Pee|Co|Ce|Po|Oo|OO)\s*$/i, "").trim();
     s = s.replace(/^[^A-Za-zÁÉÍÓÚáéíóúÑñ]+|[^A-Za-zÁÉÍÓÚáéíóúÑñ\.]+$/g, "").trim();
     return { num, name: s };
   }
 
-  function looksLikePersonName(name) {
-    if (!name || name.length < 5 || name.length > 65) return false;
-    if (headerNoiseRegex.test(name) || /SUPLENTE|SUPL\./i.test(name)) return false;
-    if (/\d{3,}/.test(name)) return false;
+  function looksLikePersonName(name, originalLine) {
+    if (!name || name.length < 6 || name.length > 60) return false;
+    if (headerNoiseRegex.test(name) || partyContinuationNoiseRegex.test(name)) return false;
+    if (/SUPLENTE|SUPL\.|PARTIDO|FEDERACI|COALICI|ANIMALISTA|COMUNISTA|TRABAJADORES|INDEPENDIENTES|PROGRESO|MUNDO|NULIDAD|ALTERACI|SENADO/i.test(name)) return false;
+    if (/\d{2,}/.test(name)) return false;
+    // Evitar líneas enteras de texto en MAYÚSCULAS que son cabeceras de partido (ej: "DE LOS TRABAJADORES")
+    const lettersOnly = name.replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñ]/g, "");
+    const upperCount = (lettersOnly.match(/[A-ZÁÉÍÓÚÑ]/g) || []).length;
+    if (lettersOnly.length > 0 && upperCount / lettersOnly.length > 0.85 && originalLine && !/^(?:[\[\(☐□▢]|D\.|DÑA|\d[\.\-\)])/i.test(originalLine)) {
+      return false;
+    }
     const words = name.split(/\s+/).filter(w => /[A-Za-zÁÉÍÓÚáéíóúÑñ]{2,}/.test(w));
     return words.length >= 2 && words.length <= 6;
   }
 
   if (type === "senado") {
-    // SENADO: lista abierta -> extraer TODOS los candidatos titulares y asociar sus suplentes (sin crear contadores para suplentes)
-    let currentParty = "OTRO";
+    // SENADO: agrupar por partidos (ordenados 1..8) y asociar logo a color a cada candidato
+    const partyBlocks = [];
+    let currentBlock = null;
     let inSuplentesBlock = false;
-    let lastTitularIdx = -1;
-    let partyTitularStartIdx = 0;
+    let lastCand = null;
+    let currentCol = "single";
+    let leftIdx = 0;
+    let rightIdx = 0;
+
+    const startNewBlock = (orderNum, partyKey, partyFullName) => {
+      let inferredOrder = orderNum;
+      if (!inferredOrder) {
+        if (currentCol === "left") {
+          inferredOrder = (leftIdx * 2) + 1;
+        } else if (currentCol === "right") {
+          inferredOrder = (rightIdx * 2) + 2;
+        } else {
+          inferredOrder = 100 + partyBlocks.length;
+        }
+      }
+      if (currentCol === "left") leftIdx++;
+      else if (currentCol === "right") rightIdx++;
+
+      currentBlock = {
+        order: inferredOrder,
+        siglas: partyKey,
+        fullName: partyFullName || partyKey,
+        candidates: []
+      };
+      partyBlocks.push(currentBlock);
+      inSuplentesBlock = false;
+      lastCand = null;
+    };
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
 
-      if (headerNoiseRegex.test(line)) continue;
-
-      // 1. Detectar cabecera de partido
-      let foundParty = null;
-      for (const pk of partyKeywords) {
-        if (pk.test.test(line)) {
-          foundParty = pk.key;
-          break;
-        }
-      }
-      const parenMatch = line.match(/\(([A-ZÁÉÍÓÚÑ\+\.\-\s]{2,16})\)/);
-      if (parenMatch && !/INDEPENDIENTE|SUPLENTE/i.test(parenMatch[1])) {
-        foundParty = parenMatch[1].replace(/\./g, "").trim().toUpperCase();
-      }
-
-      const hasExplicitCandidatePrefix = /^(?:[\[\(☐□▢]|[1-9]\d?[\.\-\)]\s*)/.test(line);
-      if (foundParty && !hasExplicitCandidatePrefix) {
-        currentParty = foundParty;
+      if (line.startsWith("===")) {
+        if (/IZQUIERDA/i.test(line)) currentCol = "left";
+        else if (/DERECHA/i.test(line)) currentCol = "right";
+        currentBlock = null;
         inSuplentesBlock = false;
-        lastTitularIdx = -1;
-        partyTitularStartIdx = detectedBallotCandidates.length;
+        lastCand = null;
         continue;
       }
 
-      // 2. Detectar suplente en línea (ej: "Suplente 1: D. Pedro Ruiz" o cabecera "Suplentes")
+      if (headerNoiseRegex.test(line) || partyContinuationNoiseRegex.test(line)) continue;
+
+      // 1. Detectar cabecera de partido (ej: "1 PARTIDO POPULAR PP", "2 SENADO DE PROGRESO DE ARAGÓN", "3 VOX", "6 FEDERACION...")
+      let foundPartyObj = null;
+      for (const pk of partyKeywords) {
+        if (pk.test.test(line)) {
+          // Cuidado: "(Senado de Progreso)" al final de "Tania Solans Raluy (Senado de Progreso)" NO es cabecera de partido
+          const withoutParen = line.replace(/\([^\)]*\)/g, "").trim();
+          const hasLowerWords = /[a-záéíóúñ]{3,}/.test(withoutParen);
+          const startsWithCheckbox = /^(?:[\[\(☐□▢]|D\.|DÑA)/i.test(line);
+          if (hasLowerWords && (startsWithCheckbox || /\(Senado de Progreso/i.test(line))) {
+            continue;
+          }
+          foundPartyObj = pk;
+          break;
+        }
+      }
+
+      if (foundPartyObj) {
+        // Si acabamos de abrir bloque SDP (Senado de Progreso) y la línea siguiente lista sus siglas (PSOE-CHA-IU-MS), mantener SDP
+        if (currentBlock && currentBlock.siglas === "SDP" && currentBlock.candidates.length === 0 && (foundPartyObj.key === "PSOE" || foundPartyObj.key === "CHA" || foundPartyObj.key === "IU")) {
+          continue;
+        }
+        const numMatch = line.match(/^\s*(\d{1,2})\b/);
+        const orderNum = numMatch ? parseInt(numMatch[1], 10) : null;
+        // Si es continuación del mismo partido (ej: línea 1 "5 PARTIDO ANIMALISTA", línea 2 "AMBIENTE PACMA"), no duplicar bloque
+        if (currentBlock && currentBlock.siglas === foundPartyObj.key && currentBlock.candidates.length === 0) {
+          if (orderNum && currentBlock.order >= 100) currentBlock.order = orderNum;
+        } else {
+          startNewBlock(orderNum, foundPartyObj.key, foundPartyObj.fullName);
+        }
+        continue;
+      }
+
+      // 2. Detectar suplentes en línea o bloque
       const inlineSupMatch = line.match(/\b(?:SUPLENTES?|SUPL\.?)\s*\d*\s*[:\.\-]?\s*(.*)$/i);
       if (inlineSupMatch) {
         const rest = (inlineSupMatch[1] || "").trim();
         if (rest.length >= 5) {
           const cleanedSup = cleanCandidateName(rest);
-          if (looksLikePersonName(cleanedSup.name) && lastTitularIdx >= 0) {
-            if (!detectedBallotCandidates[lastTitularIdx].suplentes) {
-              detectedBallotCandidates[lastTitularIdx].suplentes = [];
-            }
-            detectedBallotCandidates[lastTitularIdx].suplentes.push(cleanedSup.name);
+          if (looksLikePersonName(cleanedSup.name, line) && lastCand) {
+            lastCand.suplentes.push(cleanedSup.name);
           }
         } else {
-          // Cabecera "Suplentes" seguida de líneas numeradas (1., 2., ...)
           inSuplentesBlock = true;
         }
         continue;
       }
 
       if (inSuplentesBlock) {
-        // Si aparece una casilla explícita de voto [ ] / ☐ / □, empieza un nuevo candidato titular
         if (/^(?:[\[\(]\s*[\]\)]|[☐□▢])/.test(line)) {
           inSuplentesBlock = false;
         } else {
           const cleanedSup = cleanCandidateName(line);
-          if (looksLikePersonName(cleanedSup.name)) {
+          if (looksLikePersonName(cleanedSup.name, line) && currentBlock) {
             const supEntry = cleanedSup.num ? `${cleanedSup.num}. ${cleanedSup.name}` : cleanedSup.name;
-            // Asociar suplente al bloque de candidatos del partido actual
-            for (let k = partyTitularStartIdx; k < detectedBallotCandidates.length; k++) {
-              if (!detectedBallotCandidates[k].suplentes) detectedBallotCandidates[k].suplentes = [];
-              detectedBallotCandidates[k].suplentes.push(supEntry);
-            }
+            currentBlock.candidates.forEach(c => c.suplentes.push(supEntry));
           }
           continue;
         }
@@ -7240,22 +7640,33 @@ function parseExtractedBallotText(rawText, type) {
 
       // 3. Candidato titular del Senado
       const cleaned = cleanCandidateName(line);
-      if (looksLikePersonName(cleaned.name)) {
-        const formattedName = cleaned.num ? `${cleaned.num}. ${cleaned.name}` : cleaned.name;
-        const logoSrc = currentBallotLogoDataUrl || findSavedLogoForSiglas(currentParty);
-        detectedBallotCandidates.push({
-          siglas: currentParty,
-          name: formattedName,
+      if (looksLikePersonName(cleaned.name, line)) {
+        if (!currentBlock) {
+          startNewBlock(null, "OTRO", "OTRO");
+        }
+        const candObj = {
+          siglas: currentBlock.siglas,
+          partyFullName: currentBlock.fullName,
+          name: cleaned.name,
           suplentes: [],
-          logo: logoSrc,
-          badge: getBadgeForSiglas(currentParty),
+          logo: currentBallotLogoDataUrl || findSavedLogoForSiglas(currentBlock.siglas) || getFallbackColorBadgeLogo(currentBlock.siglas),
+          badge: getBadgeForSiglas(currentBlock.siglas),
           selected: true
-        });
-        lastTitularIdx = detectedBallotCandidates.length - 1;
+        };
+        currentBlock.candidates.push(candObj);
+        lastCand = candObj;
+      }
+    }
+
+    // Ordenar bloques por nº oficial de papeleta (1, 2, 3, 4, 5, 6, 7, 8)
+    partyBlocks.sort((a, b) => a.order - b.order);
+    for (const blk of partyBlocks) {
+      for (const cand of blk.candidates) {
+        detectedBallotCandidates.push(cand);
       }
     }
   } else {
-    // CONGRESO: lista cerrada -> solo el partido político (siglas + nombre oficial + logo opcional), una sola vez
+    // CONGRESO: lista cerrada -> solo el partido político (siglas + nombre + logo a color), una sola vez
     let detectedSiglas = "OTRO";
     let detectedPartyName = "";
     const headerTitleParts = [];
@@ -7263,7 +7674,6 @@ function parseExtractedBallotText(rawText, type) {
     for (const line of lines) {
       if (headerNoiseRegex.test(line)) continue;
       if (/\b(SUPLENTES?|SUPL\.?)\b/i.test(line)) break;
-      // Al llegar al primer candidato numerado ("1. ...") ya pasó el bloque del nombre del partido
       if (/^(?:[1Il][\.\-\)]\s+)/.test(line)) break;
 
       for (const cp of partyKeywords) {
@@ -7273,10 +7683,10 @@ function parseExtractedBallotText(rawText, type) {
           break;
         }
       }
-      const parenMatch = line.match(/\(([A-ZÁÉÍÓÚÑ\+\.\-\s]{2,14})\)/);
+      const parenMatch = line.match(/\(([A-ZÁÉÍÓÚÑ\+\.\-\s]{2,26})\)/);
       if (parenMatch && !/INDEPENDIENTE|SUPLENTE/i.test(parenMatch[1])) {
-        const sgl = parenMatch[1].replace(/\./g, "").trim().toUpperCase();
-        if (detectedSiglas === "OTRO") detectedSiglas = sgl;
+        const sglRaw = parenMatch[1].replace(/\./g, "").trim().toUpperCase();
+        if (detectedSiglas === "OTRO") detectedSiglas = sglRaw.slice(0, 14);
       }
 
       const stripped = line
@@ -7296,11 +7706,12 @@ function parseExtractedBallotText(rawText, type) {
       const finalSiglas = detectedSiglas !== "OTRO"
         ? detectedSiglas
         : (detectedPartyName.split(/\s+/).slice(0, 2).join(" ").toUpperCase().slice(0, 12) || "PARTIDO");
-      const logoSrc = currentBallotLogoDataUrl || findSavedLogoForSiglas(finalSiglas);
+      // Logo a color automático (integrado o buscado en Wikipedia si es partido nuevo)
+      const autoLogo = currentBallotLogoDataUrl || await fetchOnlinePartyLogo(finalSiglas, detectedPartyName);
       detectedBallotCandidates.push({
         siglas: finalSiglas,
         name: detectedPartyName || finalSiglas,
-        logo: logoSrc,
+        logo: autoLogo,
         badge: getBadgeForSiglas(finalSiglas),
         selected: true
       });
@@ -7312,12 +7723,13 @@ function parseExtractedBallotText(rawText, type) {
 
 function getBadgeForSiglas(siglas) {
   const s = (siglas || "").toUpperCase();
-  if (s.includes("PP")) return "badge-pp";
-  if (s.includes("PSOE")) return "badge-psoe";
+  if (s === "PP" || s.includes("PARTIDO POPULAR")) return "badge-pp";
+  if (s.includes("SDP") || s.includes("PROGRESO") || s.includes("PSOE")) return "badge-psoe";
   if (s.includes("VOX")) return "badge-vox";
-  if (s.includes("CHA") || s.includes("SUMAR")) return "badge-cha";
+  if (s.includes("CHA") || s.includes("SUMAR") || s.includes("FRENTE AMPLIO")) return "badge-cha";
   if (s.includes("PODEMOS")) return "badge-podemos";
   if (s.includes("PACMA")) return "badge-pacma";
+  if (s.includes("SALF")) return "badge-salf";
   return "badge-neutral";
 }
 
@@ -7360,11 +7772,12 @@ function renderDetectedBallotList() {
       ? `<span style="font-size:0.7rem; color:#fbbf24; background:#451a03; border:1px solid #f59e0b60; padding:2px 7px; border-radius:999px; font-weight:700;">Ya en mesa (se actualizará sin duplicar)</span>`
       : "";
 
-    const logoBlock = item.logo
+    const resolvedLogo = item.logo || findSavedLogoForSiglas(item.siglas) || getFallbackColorBadgeLogo(item.siglas);
+    const logoBlock = resolvedLogo
       ? `
         <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-          <img src="${item.logo}" alt="Logo" class="party-logo-thumb" style="width:32px; height:32px;">
-          <button type="button" class="btn btn-secondary" style="padding:2px 6px; font-size:0.68rem;" onclick="clearCroppedBallotLogo()" title="Quitar logo">✕</button>
+          <img src="${resolvedLogo}" alt="Logo" class="party-logo-inline" style="width:32px; height:32px;">
+          ${currentBallotScannerType === 'congreso' ? '<button type="button" class="btn btn-secondary" style="padding:2px 6px; font-size:0.68rem;" onclick="clearCroppedBallotLogo()" title="Quitar logo recortado">✕</button>' : ''}
         </div>
       `
       : (currentBallotScannerType === "congreso"
@@ -7423,9 +7836,9 @@ function removeDetectedRow(idx) {
   renderDetectedBallotList();
 }
 
-function reparseRawOcrText() {
+async function reparseRawOcrText() {
   const text = document.getElementById("ballotRawOcrText").value;
-  parseExtractedBallotText(text, currentBallotScannerType);
+  await parseExtractedBallotText(text, currentBallotScannerType);
   switchScannerTab("auto");
 }
 
@@ -7805,7 +8218,11 @@ function saveManualAssistCandidates() {
             </label>
           </div>
           <div style="font-size:0.78rem; color:#94a3b8; line-height:1.4;">
-            💡 <strong>Consejo para tableta:</strong> Usa <strong>«🎥 Cámara en Directo»</strong> (ideal en GitHub Pages HTTPS) para evitar que el navegador se recargue al hacer fotos. Si la papeleta sale girada, pulsa <strong>«🔄 Rotar 90°»</strong> y luego <strong>«🔍 Re-analizar OCR»</strong>.
+            <div id="senadoTwoColWrap" style="display:none; align-items:center; gap:8px; margin-bottom:8px; padding:6px 10px; background:#020617; border:1px solid #334155; border-radius:6px; font-size:0.78rem; color:#fde68a;">
+            <input type="checkbox" id="senadoTwoColToggle" checked style="width:16px; height:16px; cursor:pointer;">
+            <label for="senadoTwoColToggle" style="cursor:pointer;"><strong>Papeleta completa en 2 columnas</strong> (lee primero izq. 1,3,5,7 y luego der. 2,4,6,8 y los ordena automáticamente)</label>
+          </div>
+          💡 <strong>Consejo para tableta:</strong> Usa <strong>«🎥 Cámara en Directo»</strong> (ideal en GitHub Pages HTTPS) para evitar que el navegador se recargue al hacer fotos. Si la papeleta sale girada, pulsa <strong>«🔄 Rotar 90°»</strong> y luego <strong>«🔍 Re-analizar OCR»</strong>.
           </div>
         </div>
 

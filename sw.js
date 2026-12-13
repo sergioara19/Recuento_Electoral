@@ -1,5 +1,5 @@
 // Service Worker para Escrutinio Mesa Electoral (100% Offline + GitHub Pages HTTPS)
-const CACHE_NAME = 'escrutinio-huesca-v8';
+const CACHE_NAME = 'escrutinio-huesca-v9';
 
 const CORE_ASSETS = [
   './',
